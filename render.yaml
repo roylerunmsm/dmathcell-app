@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: dmathcell
+    runtime: static
+    buildCommand: echo "Sitio estático, no requiere build"
+    staticPublishPath: ./public
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
