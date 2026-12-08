@@ -123,6 +123,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <label class="f">Desde<input type="date" id="dDesde"></label>
         <label class="f">Hasta<input type="date" id="dHasta"></label>
         <label class="f">Tienda<select id="dTienda"><option value="">Todas</option></select></label>
+        <label class="f">Datos<select id="dFuente"><option value="todos">Todos</option><option value="reales">Solo ventas reales</option><option value="demo">Solo demo</option></select></label>
         <div class="seg" id="dRangos" style="align-self:flex-end">
           <button data-r="hoy">Hoy</button><button data-r="7">7 días</button><button data-r="30" class="on">30 días</button><button data-r="mes">Este mes</button><button data-r="90">90 días</button>
         </div>
@@ -148,6 +149,49 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="card"><h3>Qué se compra junto <small>base para combos</small></h3><div id="tCombos"></div></div>
     </div>
     <div class="card" style="margin-top:16px"><h3>Alertas de stock <small>quedan pocas unidades en la tienda</small></h3><div id="tAlertas"></div></div>
+    <div class="card" style="margin-top:16px">
+      <h3>Simulador de impacto <small>¿cuánto ganarías si cada cliente lleva más productos?</small></h3>
+      <div class="row">
+        <label class="f">Meta de productos por cliente<input type="number" id="sMeta" value="1.40" step="0.05" min="1" style="width:120px"></label>
+        <label class="f">Ganancia por producto adicional (S/)<input type="number" id="sGan" step="0.5" min="0" style="width:140px"></label>
+        <span class="muted" style="align-self:flex-end;max-width:420px">La ganancia por producto adicional viene, por defecto, del margen promedio de cases, vidrios, cables y cargadores: lo que normalmente se suma a una compra.</span>
+      </div>
+      <div class="kpis" id="sRes" style="margin:14px 0 0"></div>
+    </div>
+  </section>
+
+  <!-- PREDICCIÓN Y COMPRAS -->
+  <section id="tPred" class="tab hidden">
+    <div class="card" style="margin-bottom:16px">
+      <div class="row">
+        <label class="f">Semanas a cubrir<select id="pSem"><option>2</option><option selected>4</option><option>6</option><option>8</option></select></label>
+        <label class="f">Días que tarda el proveedor<input type="number" id="pEnt" value="7" min="1" max="30" style="width:110px"></label>
+        <label class="f">Tienda<select id="pTienda"><option value="">Ambas</option></select></label>
+        <label class="f">Mostrar<select id="pFiltro"><option value="comprar">Solo lo que hay que comprar</option><option value="exceso">Exceso / sin ventas</option><option value="">Todo</option></select></label>
+        <div class="row" style="margin-left:auto;align-self:flex-end">
+          <button class="btn primary" id="btnPred">Calcular</button>
+          <button class="btn" id="btnOrden">Descargar orden de compra (Excel)</button>
+        </div>
+      </div>
+      <p class="muted" style="margin:10px 0 0"><b>Cómo se calcula:</b> venta semanal = 60 % del promedio de las últimas 4 semanas + 40 % de las 4 anteriores. Pronóstico = venta semanal × semanas a cubrir. Stock de seguridad = lo que se vende mientras llega el pedido (mínimo, el stock mínimo). Comprar = pronóstico + seguridad − stock actual.</p>
+    </div>
+    <div class="kpis" id="pKpis"></div>
+    <div class="card" style="margin-bottom:16px"><h3>Ventas por semana y pronóstico <small>S/ · la línea punteada es la proyección</small></h3><div class="chart-box"><canvas id="cPred"></canvas></div></div>
+    <div class="card"><div class="scroll" style="max-height:560px" id="pTabla"></div></div>
+  </section>
+
+  <!-- ASISTENTE -->
+  <section id="tAsis" class="tab hidden">
+    <div class="card" style="max-width:860px;margin:0 auto">
+      <h3>Asistente de mostrador <small>pregunta por compatibilidad, precios, stock, combos o cómo atender</small></h3>
+      <div class="chips" id="aSug"></div>
+      <div id="aChat" style="height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fafbfc"></div>
+      <form id="aForm" class="row" style="margin-top:10px">
+        <input type="text" id="aTxt" placeholder="Ej.: ¿qué case tengo para iPhone 13 y cuánto cuesta?" style="flex:1" autocomplete="off">
+        <button class="btn primary" type="submit" id="aBtn">Enviar</button>
+        <button class="btn" type="button" id="aLimpiar">Nueva conversación</button>
+      </form>
+    </div>
   </section>
 
   <!-- VENTA -->
@@ -284,8 +328,8 @@ async function iniciar(session) {
 function mostrarApp() {
   const admin = S.perfil.rol === 'admin';
   const tabs = admin
-    ? [['tDash', 'Dashboard'], ['tVenta', 'Registrar venta'], ['tInv', 'Inventario'], ['tIA', 'Plan de ventas IA'], ['tUsr', 'Usuarios']]
-    : [['tVenta', 'Registrar venta']];
+    ? [['tDash', 'Dashboard'], ['tVenta', 'Registrar venta'], ['tInv', 'Inventario'], ['tPred', 'Predicción y compras'], ['tIA', 'Plan de ventas IA'], ['tAsis', 'Asistente'], ['tUsr', 'Usuarios']]
+    : [['tVenta', 'Registrar venta'], ['tAsis', 'Asistente']];
   $('#nav').innerHTML = tabs.map(([id, t]) => `<button data-t="${id}">${t}</button>`).join('');
   $$('#nav button').forEach(b => b.onclick = () => abrirTab(b.dataset.t));
   $('#nav').classList.remove('hidden'); $('#app').classList.remove('hidden');
@@ -300,6 +344,8 @@ function abrirTab(id) {
   if (id === 'tInv') cargarInventario();
   if (id === 'tIA') cargarIA();
   if (id === 'tUsr') cargarUsuarios();
+  if (id === 'tPred' && !S.predCargada) { S.predCargada = true; cargarPrediccion(); }
+  if (id === 'tAsis') prepararAsistente();
 }
 
 async function cargarMaestros() {
@@ -311,6 +357,7 @@ async function cargarMaestros() {
   const opts = S.tiendas.map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
   $('#dTienda').innerHTML = '<option value="">Todas</option>' + opts;
   $('#vTienda').innerHTML = opts; $('#nvTienda').innerHTML = opts;
+  $('#pTienda').innerHTML = '<option value="">Ambas</option>' + opts;
   await cargarProductos();
 }
 
@@ -400,6 +447,7 @@ rango('30');
 $$('#dRangos button').forEach(b => b.onclick = () => { $$('#dRangos button').forEach(x => x.classList.toggle('on', x === b)); rango(b.dataset.r); cargarDashboard(); });
 $('#btnActualizar').onclick = cargarDashboard;
 $('#dTienda').onchange = cargarDashboard;
+$('#dFuente').onchange = cargarDashboard;
 
 Chart.defaults.font.family = 'Arial, Helvetica, sans-serif';
 Chart.defaults.font.size = 12;
@@ -427,9 +475,16 @@ const barra = (labels, data, color = AZUL, horizontal = false, fmt = v => num(v)
 
 async function cargarDashboard() {
   $('#kpis').innerHTML = '<div class="kpi"><div class="lbl">Cargando…</div></div>';
-  const { data: r, error } = await sb.rpc('dashboard', { p_desde: $('#dDesde').value, p_hasta: $('#dHasta').value, p_tienda: $('#dTienda').value ? Number($('#dTienda').value) : null });
+  const { data: r, error } = await sb.rpc('dashboard', { p_desde: $('#dDesde').value, p_hasta: $('#dHasta').value, p_tienda: $('#dTienda').value ? Number($('#dTienda').value) : null, p_fuente: $('#dFuente').value });
   if (error) { $('#kpis').innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
   const k = r.kpis;
+  S.dash = r;
+  if (!$('#sGan').value) {
+    const acc = r.por_categoria.filter(c => ['Cases', 'Vidrios', 'Cables', 'Cargadores'].includes(c.categoria));
+    const u = acc.reduce((a, c) => a + Number(c.unidades), 0), m = acc.reduce((a, c) => a + Number(c.margen), 0);
+    $('#sGan').value = u ? (m / u).toFixed(2) : '12.00';
+  }
+  simular();
   const margenPct = k.ventas > 0 ? k.margen / k.ventas * 100 : 0;
   $('#kpis').innerHTML = [
     ['Ventas', soles(k.ventas), num(k.unidades) + ' unidades'],
@@ -464,7 +519,7 @@ async function cargarDashboard() {
 
 $('#btnExportar').onclick = async () => {
   const d = $('#dDesde').value, h = $('#dHasta').value;
-  const { data, error } = await sb.rpc('exportar_ventas', { p_desde: d, p_hasta: h });
+  const { data, error } = await sb.rpc('exportar_ventas', { p_desde: d, p_hasta: h, p_fuente: $('#dFuente').value });
   if (error) { alert(error.message); return; }
   if (!data.length) { alert('No hay ventas en ese periodo.'); return; }
   const wb = XLSX.utils.book_new();
@@ -474,6 +529,109 @@ $('#btnExportar').onclick = async () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(res).sort((a, b) => b.ventas - a.ventas)), 'Resumen_productos');
   XLSX.writeFile(wb, `Ventas_DMATHCELL_${d}_a_${h}.xlsx`);
 };
+
+// ---------- Simulador de impacto ----------
+function simular() {
+  const r = S.dash; if (!r) return;
+  const dias = Math.max(1, Math.round((new Date($('#dHasta').value) - new Date($('#dDesde').value)) / 864e5) + 1);
+  const clientesMes = r.kpis.clientes / dias * 30;
+  const ppc = Number(r.kpis.productos_por_cliente) || 0;
+  const meta = parseFloat($('#sMeta').value) || ppc, gan = parseFloat($('#sGan').value) || 0;
+  const extraU = clientesMes * Math.max(0, meta - ppc), extraG = extraU * gan;
+  $('#sRes').innerHTML = [
+    ['Clientes al mes', num(clientesMes), 'según el periodo elegido'],
+    ['Hoy llevan', num(ppc, 2), 'productos por cliente'],
+    ['Productos extra al mes', num(extraU), `subiendo a ${num(meta, 2)} por cliente`],
+    ['Ganancia extra al mes', soles(extraG), 'margen bruto adicional'],
+    ['Ganancia extra al año', soles(extraG * 12), 'si se mantiene la meta']
+  ].map(([l, v, s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('');
+}
+$('#sMeta').oninput = simular; $('#sGan').oninput = simular;
+
+// ---------- Predicción y compras ----------
+async function cargarPrediccion() {
+  $('#pKpis').innerHTML = '<div class="kpi"><div class="lbl">Calculando…</div></div>';
+  const { data: r, error } = await sb.rpc('prediccion_compras', { p_tienda: $('#pTienda').value ? Number($('#pTienda').value) : null, p_semanas: Number($('#pSem').value), p_dias_entrega: Number($('#pEnt').value) || 7 });
+  if (error) { $('#pKpis').innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+  S.pred = r; const s = r.resumen;
+  $('#pKpis').innerHTML = [
+    ['Inversión sugerida', soles(s.inversion), num(s.unidades) + ' unidades a comprar'],
+    ['Urgentes', num(s.urgentes), 'se acaban en menos de 1 semana'],
+    ['Comprar pronto', num(s.pronto), 'alcanzan menos de 2 semanas'],
+    ['Venta esperada por semana', soles(s.venta_semanal_esperada), 'según el ritmo actual'],
+    ['Dinero parado en exceso', soles(s.capital_inmovilizado), num(s.exceso) + ' productos con más de 6 meses de stock o sin ventas']
+  ].map(([l, v, d]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${d}</div></div>`).join('');
+
+  const h = r.historico, n = r.semanas;
+  const fmt = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+  const labels = h.map(x => 'Sem ' + fmt(x.semana));
+  const ult = h.length ? new Date(h[h.length - 1].semana + 'T12:00:00') : new Date();
+  for (let i = 1; i <= n; i++) { const d = new Date(ult); d.setDate(d.getDate() + 7 * i); labels.push('Sem ' + fmt(iso(d)) + ' (p)'); }
+  const real = h.map(x => Number(x.ventas)).concat(Array(n).fill(null));
+  const proy = h.map((x, i) => i === h.length - 1 ? Number(x.ventas) : null).concat(Array(n).fill(Number(s.venta_semanal_esperada)));
+  grafico('cPred', { type: 'line', data: { labels, datasets: [
+      { label: 'Venta real', data: real, borderColor: AZUL, borderWidth: 2, pointRadius: 3, tension: .2 },
+      { label: 'Pronóstico', data: proy, borderColor: NARANJA, borderDash: [6, 5], borderWidth: 2, pointRadius: 3, tension: .2 }] },
+    options: { plugins: { legend: { display: true, position: 'top', align: 'end', labels: { boxWidth: 14, boxHeight: 2 } }, tooltip: { callbacks: { label: c => ' ' + c.dataset.label + ': ' + soles(c.raw) } } },
+      scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } }, y: { beginAtZero: true } } } });
+  pintarPrediccion();
+}
+function pintarPrediccion() {
+  if (!S.pred) return;
+  const f = $('#pFiltro').value;
+  const items = S.pred.items.filter(i => !f || (f === 'comprar' ? i.comprar > 0 : ['Exceso', 'Sin ventas'].includes(i.prioridad)));
+  const pill = p => ({ Urgente: 'bad', Pronto: 'warn', Planificar: 'warn', Exceso: 'warn', 'Sin ventas': 'bad', OK: 'ok' }[p] || 'ok');
+  $('#pTabla').innerHTML = items.length ? `<table><thead><tr><th>Prioridad</th><th>Producto</th><th>Categoría</th><th class="n">Vende / semana</th><th class="n">Tendencia</th><th class="n">Stock</th><th class="n">Alcanza (sem.)</th><th class="n">Pronóstico</th><th class="n">Comprar</th><th class="n">Inversión</th></tr></thead><tbody>${
+    items.map(i => `<tr><td><span class="pill ${pill(i.prioridad)}">${esc(i.prioridad)}</span></td><td>${esc(i.producto)}<div class="muted">${esc(i.codigo)}</div></td><td>${esc(i.categoria)}</td>
+      <td class="n">${num(i.semanal, 1)}</td><td class="n">${i.tendencia == null ? '–' : (i.tendencia > 0 ? '▲ ' : i.tendencia < 0 ? '▼ ' : '') + num(Math.abs(i.tendencia)) + ' %'}</td>
+      <td class="n">${num(i.stock)}</td><td class="n">${i.cobertura == null ? '–' : num(i.cobertura, 1)}</td><td class="n">${num(i.pronostico, 1)}</td>
+      <td class="n"><b>${i.comprar ? num(i.comprar) : '–'}</b></td><td class="n">${i.comprar ? soles(i.comprar * i.precio_costo) : '–'}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted">No hay productos en este filtro.</p>';
+}
+$('#btnPred').onclick = cargarPrediccion;
+['#pSem', '#pTienda'].forEach(s => $(s).onchange = cargarPrediccion);
+$('#pEnt').onchange = cargarPrediccion;
+$('#pFiltro').onchange = pintarPrediccion;
+$('#btnOrden').onclick = () => {
+  if (!S.pred) return;
+  const filas = S.pred.items.filter(i => i.comprar > 0).map(i => ({ prioridad: i.prioridad, codigo: i.codigo, producto: i.producto, categoria: i.categoria,
+    vende_por_semana: Number(i.semanal), stock_actual: i.stock, semanas_que_alcanza: i.cobertura, cantidad_a_comprar: i.comprar,
+    costo_unitario: Number(i.precio_costo), inversion: i.comprar * i.precio_costo }));
+  if (!filas.length) { alert('No hay productos por comprar.'); return; }
+  const wb = XLSX.utils.book_new(); const ws = XLSX.utils.json_to_sheet(filas);
+  ws['!cols'] = [{ wch: 11 }, { wch: 10 }, { wch: 40 }, { wch: 13 }, { wch: 16 }, { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Orden_sugerida');
+  XLSX.writeFile(wb, `Orden_compra_DMATHCELL_${iso(hoyLima())}.xlsx`);
+};
+
+// ---------- Asistente ----------
+S.chat = [];
+function prepararAsistente() {
+  const sug = S.perfil.rol === 'admin'
+    ? ['¿Qué tengo que comprar esta semana?', '¿Cómo nos fue los últimos 7 días?', '¿Qué case y vidrio hay para iPhone 15?', '¿Qué combo le ofrezco a quien compra un Redmi 14C?']
+    : ['¿Qué case tengo para iPhone 13?', 'El cliente compró un cargador, ¿qué le ofrezco?', '¿Hay iPhone 16 en la otra tienda?', 'Soy nuevo, ¿cómo registro una venta?'];
+  $('#aSug').innerHTML = sug.map(s => `<button class="chip" type="button">${esc(s)}</button>`).join('');
+  $$('#aSug .chip').forEach(b => b.onclick = () => { $('#aTxt').value = b.textContent; enviarChat(); });
+  pintarChat();
+}
+function pintarChat() {
+  $('#aChat').innerHTML = S.chat.length ? S.chat.map(m => `<div style="display:flex;justify-content:${m.rol === 'user' ? 'flex-end' : 'flex-start'};margin:6px 0">
+    <div style="max-width:80%;padding:8px 12px;border-radius:10px;line-height:1.5;${m.rol === 'user' ? 'background:var(--brand);color:#fff' : 'background:#fff;border:1px solid var(--line)'}">${m.rol === 'user' ? esc(m.texto) : md(m.texto)}</div></div>`).join('')
+    : '<p class="muted">Hola, soy el asistente de DMATHCELL. Conozco el catálogo, los precios y el stock de cada tienda. Pregúntame lo que necesites para atender al cliente.</p>';
+  $('#aChat').scrollTop = $('#aChat').scrollHeight;
+}
+async function enviarChat() {
+  const t = $('#aTxt').value.trim(); if (!t || $('#aBtn').disabled) return;
+  S.chat.push({ rol: 'user', texto: t }); $('#aTxt').value = ''; $('#aBtn').disabled = true;
+  S.chat.push({ rol: 'model', texto: '*Pensando…*' }); pintarChat();
+  const { data, error } = await sb.functions.invoke('asistente', { body: { mensajes: S.chat.slice(0, -1) } });
+  S.chat.pop();
+  let resp = data && data.respuesta;
+  if (!resp) { let det = (data && data.error) || (error && error.message) || 'Error'; try { const b = await error.context.json(); det = b.error || det; } catch (_) {} resp = '⚠ No pude responder: ' + det; }
+  S.chat.push({ rol: 'model', texto: resp }); $('#aBtn').disabled = false; pintarChat(); $('#aTxt').focus();
+}
+$('#aForm').addEventListener('submit', e => { e.preventDefault(); enviarChat(); });
+$('#aLimpiar').onclick = () => { S.chat = []; pintarChat(); };
 
 // ---------- Inventario ----------
 async function cargarInventario() {

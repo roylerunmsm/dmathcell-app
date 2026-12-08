@@ -49,6 +49,9 @@ Deno.serve(async (req) => {
     const { data: inv, error: e2 } = await db.from("v_inventario")
       .select("codigo,producto,categoria,compatible_con,precio_costo,precio_venta,stock_total,stock_minimo");
     if (e2) throw e2;
+    const { data: pred } = await db.rpc("prediccion_compras", { p_tienda: null, p_semanas: 4, p_dias_entrega: 7 });
+    const compras = (pred?.items || []).filter((i: any) => i.comprar > 0 || ["Exceso", "Sin ventas"].includes(i.prioridad)).slice(0, 25)
+      .map((i: any) => ({ producto: i.producto, vende_por_semana: i.semanal, stock: i.stock, semanas_de_stock: i.cobertura, comprar: i.comprar, prioridad: i.prioridad, costo: i.precio_costo }));
 
     const dias = ["", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
     const resumen = {
@@ -65,6 +68,7 @@ Deno.serve(async (req) => {
       clientes_por_hora: dash.por_hora,
       alertas_stock: dash.alertas_stock,
       catalogo: inv,
+      prediccion_compras_4_semanas: compras,
     };
 
     const prompt = `Eres el asesor comercial de DMATHCELL, una tienda de accesorios y celulares con 2 locales en Chiclayo, Perú.
@@ -76,6 +80,7 @@ Reglas:
 - Para cada combo calcula el precio normal (suma de precios de venta), propone un precio combo con 8% a 15% de descuento redondeado, y verifica que el combo siga ganando al menos 35% sobre el costo. Muestra precio normal, precio combo y ganancia del combo.
 - Prioriza: combos con los más vendidos y lo que se compra junto; mover productos lentos con mucho stock; aprovechar los días y horas con más clientes; fechas comerciales cercanas a la fecha de hoy (${iso(hoy)}).
 - Sé concreto: qué hacer, quién lo hace y cuándo.
+- NO promociones en combos ni videos productos que aparezcan en alertas_stock o con stock_total menor o igual a stock_minimo: para esos solo recomienda reponer.
 
 Estructura obligatoria:
 ## Diagnóstico rápido
@@ -90,26 +95,44 @@ Estructura obligatoria:
 (2 frases cortas de venta cruzada para decir en mostrador)
 ## Guiones de video (TikTok / Reels / Facebook)
 Tres guiones: uno para lunes, uno para miércoles y uno para viernes. Cada guion con: **Producto o combo**, **Gancho (primeros 3 segundos)**, **Qué se muestra en cámara**, **Texto hablado** (máximo 60 palabras), **Llamado a la acción**, **Texto en pantalla** y **Hashtags** (5).
+## Compras sugeridas
+(usa prediccion_compras_4_semanas: lista los urgentes y pronto con cantidad e inversión aproximada, y menciona 1-2 productos con exceso de stock que NO conviene comprar)
 ## Qué medir la próxima semana
 (3 indicadores del dashboard y la meta)
 
 DATOS:
 ${JSON.stringify(resumen)}`;
 
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.6, maxOutputTokens: 8192 },
-      }),
-    });
-    const g = await r.json();
-    if (!r.ok) return json({ error: `Gemini respondió ${r.status}: ${g?.error?.message || "error desconocido"}` }, 502);
-    const texto = (g?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
-    if (!texto) return json({ error: "Gemini no devolvió texto. Intenta de nuevo." }, 502);
+    // Si un modelo está saturado (429/503/500), reintenta y luego prueba el siguiente modelo.
+    const modelos = [...new Set([modelo, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"])];
+    let texto = "", usado = "", ultimoError = "";
+    for (const m of modelos) {
+      for (let intento = 0; intento < 2 && !texto; intento++) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.6, maxOutputTokens: 8192 },
+          }),
+        });
+        const g = await r.json().catch(() => ({}));
+        if (r.ok) {
+          texto = (g?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
+          usado = m;
+          if (!texto) ultimoError = "Gemini no devolvió texto.";
+        } else {
+          ultimoError = `Gemini (${m}) respondió ${r.status}: ${g?.error?.message || "error desconocido"}`;
+          if (r.status === 404) break; // modelo no disponible para esta clave: pasar al siguiente
+          if (![429, 500, 503].includes(r.status)) return json({ error: ultimoError }, 502);
+          await new Promise((s) => setTimeout(s, 2500));
+        }
+      }
+      if (texto) break;
+    }
+    if (!texto) return json({ error: ultimoError + " Intenta de nuevo en unos minutos." }, 502);
 
-    const { error: e3 } = await db.from("contenidos_ia").insert({ origen, contenido: texto, modelo });
+    const { error: e3 } = await db.from("contenidos_ia").insert({ origen, contenido: texto, modelo: usado });
     if (e3) throw e3;
     return json({ ok: true, origen, contenido: texto });
   } catch (err) {
